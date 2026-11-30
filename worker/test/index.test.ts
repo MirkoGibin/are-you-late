@@ -117,20 +117,20 @@ describe("GET /status", () => {
     const newer = JSON.stringify(status("return", "12:30"));
     const older = JSON.stringify(status("outbound", "08:59"));
     const r = await setup({ stored: { "status:outbound": older, "status:return": newer } }).call("/status");
-    expect(await r.text()).toBe(newer);
+    expect(await r.json()).toEqual(JSON.parse(newer));
   });
 
   it("only one stored → that one", async () => {
     const only = JSON.stringify(status("outbound", "07:50"));
     const r = await setup({ stored: { "status:outbound": only } }).call("/status");
-    expect(await r.text()).toBe(only);
+    expect(await r.json()).toEqual(JSON.parse(only));
   });
 
   it("dir selects that key even when the other is newer", async () => {
     const older = JSON.stringify(status("outbound", "08:59"));
     const newer = JSON.stringify(status("return", "12:30"));
     const r = await setup({ stored: { "status:outbound": older, "status:return": newer } }).call("/status?dir=outbound");
-    expect(await r.text()).toBe(older);
+    expect(await r.json()).toEqual(JSON.parse(older));
   });
 
   it("dir with a missing key → ok:false", async () => {
@@ -148,7 +148,7 @@ describe("GET /status", () => {
   it("a corrupt stored value counts as missing", async () => {
     const good = JSON.stringify(status("return", "12:30"));
     const r = await setup({ stored: { "status:outbound": "{bad", "status:return": good } }).call("/status");
-    expect(await r.text()).toBe(good);
+    expect(await r.json()).toEqual(JSON.parse(good));
   });
 
   it("KV read failure → 200 ok:false", async () => {
@@ -196,7 +196,7 @@ describe("POST /push body", () => {
     const dirty = { ...status("outbound", "07:54"), train: "00000", extra: { a: 1 } };
     const r = await s.push(JSON.stringify({ leg: "outbound", status: dirty }));
     expect(r.status).toBe(204);
-    expect(JSON.parse(s.data.get("status:outbound") as string)).toEqual(status("outbound", "07:54"));
+    expect(JSON.parse(s.data.get("status:outbound") as string)).toEqual({ status: status("outbound", "07:54") });
     expect(s.data.has("status:return")).toBe(false);
   });
 
@@ -260,6 +260,67 @@ describe("POST /push body", () => {
 
   it("no response caching on /push", async () => {
     expect((await setup().push("{bad")).headers.get("cache-control")).toBe("no-store");
+  });
+});
+
+describe("failed refresh (spec §14)", () => {
+  const failure = (hhmm: string) => JSON.stringify({ leg: "outbound", status: errorStatus(at(hhmm)) });
+  const good = (hhmm: string, day?: string) => {
+    const s = status("outbound", hhmm);
+    if (day) s.updated_at = new Date(at(hhmm, day)).toISOString();
+    return s;
+  };
+
+  it("an error push keeps the last good status of the day and marks the failure", async () => {
+    const s = setup({ stored: { "status:outbound": JSON.stringify(good("07:50")) } });
+    expect((await s.push(failure("07:55"))).status).toBe(204);
+    const body = await (await s.call("/status")).json();
+    expect(body).toEqual({ ...good("07:50"), refresh_failed_at: errorStatus(at("07:55")).updated_at });
+  });
+
+  it("repeated error pushes keep the good status and move refresh_failed_at forward", async () => {
+    const s = setup({ stored: { "status:outbound": JSON.stringify(good("07:50")) } });
+    await s.push(failure("07:54"));
+    await s.push(failure("07:55"));
+    const body = (await (await s.call("/status")).json()) as Record<string, unknown>;
+    expect(body.updated_at).toBe(good("07:50").updated_at);
+    expect(body.refresh_failed_at).toBe(errorStatus(at("07:55")).updated_at);
+  });
+
+  it("an error push with nothing stored stores the error, unmarked", async () => {
+    const s = setup();
+    await s.push(failure("07:55"));
+    const body = (await (await s.call("/status")).json()) as Record<string, unknown>;
+    expect(body.ok).toBe(false);
+    expect(body).not.toHaveProperty("refresh_failed_at");
+  });
+
+  it("an error push over a good status from an earlier day stores the error", async () => {
+    const s = setup({ stored: { "status:outbound": JSON.stringify(good("08:50", "2026-10-26")) } });
+    await s.push(failure("07:55"));
+    const body = (await (await s.call("/status")).json()) as Record<string, unknown>;
+    expect(body.ok).toBe(false);
+    expect(body).not.toHaveProperty("refresh_failed_at");
+  });
+
+  it("a good push clears the failure", async () => {
+    const s = setup({ stored: { "status:outbound": JSON.stringify({ status: good("07:50"), failed_at: errorStatus(at("07:54")).updated_at }) } });
+    await s.push(JSON.stringify({ leg: "outbound", status: good("07:55") }));
+    expect(await (await s.call("/status")).json()).toEqual(good("07:55"));
+  });
+
+  it("without dir, the leg with the latest activity wins, counting failures", async () => {
+    const outbound = JSON.stringify({ status: status("outbound", "12:03") });
+    const ret = JSON.stringify({ status: status("return", "12:01"), failed_at: new Date(at("12:05")).toISOString() });
+    const body = (await (await setup({ stored: { "status:outbound": outbound, "status:return": ret } }).call("/status")).json()) as Record<string, unknown>;
+    expect(body.direction).toBe("return");
+    expect(body.refresh_failed_at).toBe(new Date(at("12:05")).toISOString());
+  });
+
+  it("a corrupt failed_at counts as no failure", async () => {
+    const stored = JSON.stringify({ status: good("07:50"), failed_at: "yesterday" });
+    const body = await (await setup({ stored: { "status:outbound": stored } }).call("/status")).json();
+    expect(body).toEqual(good("07:50"));
   });
 });
 

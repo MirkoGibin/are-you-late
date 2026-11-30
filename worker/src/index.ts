@@ -1,5 +1,6 @@
-import { parseStatus } from "./schema";
+import { isIsoUtc, parseStatus } from "./schema";
 import { errorStatus } from "./status";
+import { romeClock } from "./time";
 import type { Leg, StatusResponse } from "./types";
 
 export interface KVLike {
@@ -21,6 +22,46 @@ export interface Deps {
 const LEGS: readonly string[] = ["outbound", "return"];
 const MAX_PUSH_BYTES = 8192;
 const keyOf = (leg: Leg) => `status:${leg}`;
+
+/**
+ * What KV holds per leg (spec §14): the status to serve and, when the latest
+ * reads failed, the time of the latest failure. A plain stored status, from
+ * before §14, reads as a record without a failure.
+ */
+interface LegRecord {
+  status: StatusResponse;
+  failed_at?: string;
+}
+
+function parseRecord(body: string): LegRecord | null {
+  try {
+    const v = JSON.parse(body) as unknown;
+    const wrapped = typeof v === "object" && v !== null && !Array.isArray(v) && "status" in v;
+    const status = parseStatus(wrapped ? (v as { status: unknown }).status : v);
+    if (!status) return null;
+    const failed = wrapped ? (v as { failed_at?: unknown }).failed_at : undefined;
+    return isIsoUtc(failed) ? { status, failed_at: failed } : { status };
+  } catch {
+    return null;
+  }
+}
+
+async function readRecord(env: Env, leg: Leg): Promise<LegRecord | null> {
+  const body = await env.STATUS.get(keyOf(leg));
+  return body === null ? null : parseRecord(body);
+}
+
+/**
+ * A good push replaces the record. An error push keeps a good status read
+ * earlier on the same Rome day and records the failure; otherwise it is stored.
+ */
+async function nextRecord(env: Env, leg: Leg, pushed: StatusResponse): Promise<LegRecord> {
+  if (pushed.ok) return { status: pushed };
+  const prev = await readRecord(env, leg).catch(() => null);
+  const failedAt = Date.parse(pushed.updated_at);
+  const sameDay = prev !== null && Date.parse(prev.status.updated_at) >= romeClock(failedAt).midnightMs;
+  return prev && prev.status.ok && sameDay ? { status: prev.status, failed_at: pushed.updated_at } : { status: pushed };
+}
 
 function respond(env: Env, status: number, body: string | null, extra: Record<string, string> = {}): Response {
   return new Response(body, {
@@ -112,23 +153,23 @@ async function handlePush(req: Request, env: Env): Promise<Response> {
     const push = parsePush(bytes);
     if (!push) return pushAnswer(400, "invalid");
 
-    await env.STATUS.put(keyOf(push.leg), JSON.stringify(push.status));
+    await env.STATUS.put(keyOf(push.leg), JSON.stringify(await nextRecord(env, push.leg, push.status)));
     return pushAnswer(204);
   } catch {
     return pushAnswer(503, "unavailable");
   }
 }
 
-/** Stored JSON for a leg, with its time. A corrupt value counts as missing. */
+/**
+ * The JSON to serve for a leg, with its latest activity: the later of the last
+ * good read and the latest failure. A corrupt value counts as missing.
+ */
 async function readLeg(env: Env, leg: Leg): Promise<{ body: string; at: number } | null> {
-  const body = await env.STATUS.get(keyOf(leg));
-  if (body === null) return null;
-  try {
-    const parsed = parseStatus(JSON.parse(body));
-    return parsed && { body, at: Date.parse(parsed.updated_at) };
-  } catch {
-    return null;
-  }
+  const rec = await readRecord(env, leg);
+  if (!rec) return null;
+  const served = rec.failed_at ? { ...rec.status, refresh_failed_at: rec.failed_at } : rec.status;
+  const at = Math.max(Date.parse(rec.status.updated_at), rec.failed_at ? Date.parse(rec.failed_at) : 0);
+  return { body: JSON.stringify(served), at };
 }
 
 async function handleStatus(req: Request, url: URL, env: Env, now: number): Promise<Response> {

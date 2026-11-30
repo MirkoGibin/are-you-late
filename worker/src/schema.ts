@@ -30,8 +30,13 @@ function delay(v: unknown): number {
   return v;
 }
 
+/** True for an ISO 8601 UTC time such as 2026-11-30T07:56:03.842Z. */
+export function isIsoUtc(v: unknown): v is string {
+  return typeof v === "string" && ISO_UTC.test(v) && !Number.isNaN(Date.parse(v));
+}
+
 function isoTime(v: unknown): string {
-  if (typeof v !== "string" || !ISO_UTC.test(v) || Number.isNaN(Date.parse(v))) throw new Error("invalid");
+  if (!isIsoUtc(v)) throw new Error("invalid");
   return v;
 }
 
