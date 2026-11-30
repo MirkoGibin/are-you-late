@@ -263,7 +263,7 @@ describe("POST /push body", () => {
   });
 });
 
-describe("failed refresh (spec §14)", () => {
+describe("failed refresh (ADR-0005)", () => {
   const failure = (hhmm: string) => JSON.stringify({ leg: "outbound", status: errorStatus(at(hhmm)) });
   const good = (hhmm: string, day?: string) => {
     const s = status("outbound", hhmm);

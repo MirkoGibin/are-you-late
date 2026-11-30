@@ -22,7 +22,7 @@ const PUSH_TIMEOUT_MS = 10_000;
 /**
  * One poll: reads the train for the current leg and pushes the computed status.
  * A failed read still pushes errorStatus, which tells the Worker the poller is
- * alive but cannot read the train (spec §14), and then returns false.
+ * alive but cannot read the train (ADR-0005), and then returns false.
  * Log lines carry no secrets, no route data and no error messages, which may hold URLs.
  */
 export async function runOnce(env: PollerEnv, deps: PollerDeps): Promise<boolean> {

@@ -16,7 +16,7 @@ Has my regional train left the previous stations yet? How late is it? A tiny pho
 - The route (trains, stations, labels) is configuration kept outside this repository. See `worker/route-config.example.json` for its shape.
 - Deploy: [deploy/README.md](deploy/README.md).
 
-Design and technical details: [CLAUDE.md](CLAUDE.md) and [the design spec](docs/superpowers/specs/2026-10-26-are-you-late-design.md).
+Design and technical details: [CLAUDE.md](CLAUDE.md) and [the design document](docs/design.md).
 
 ## Privacy
 

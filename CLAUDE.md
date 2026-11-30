@@ -2,7 +2,7 @@
 
 Mobile web page (iPhone first) telling a commuter whether their regional train has left the previous stations and how late it is: one fixed outbound train in the morning, one fixed return train in the early afternoon.
 
-Full design: [docs/superpowers/specs/2026-10-26-are-you-late-design.md](docs/superpowers/specs/2026-10-26-are-you-late-design.md). Read it before changing behaviour.
+Design of the current system: [docs/design.md](docs/design.md). Decisions and their reasons: [docs/adr/](docs/adr/). Read both before changing behaviour.
 
 ## Privacy (important)
 
@@ -12,7 +12,7 @@ This repository is public and must not reveal the route. **No station names, sta
 - The real config is in `worker/.dev.vars` (local) and in `~/.config/are-you-late/poller.env` on the workstation, from which the deploy creates the Kubernetes Secret `are-you-late` (production). The Worker no longer holds it.
 - Examples and fixtures use fictional values (`S00000`, "Partenza", …).
 
-## Architecture (push, spec §12–13)
+## Architecture (push, ADR-0003 and ADR-0004)
 
 - `web/` is a static page on GitHub Pages. **Dumb client**: it fetches `/status`, renders with `textContent` only and handles stale data, measuring age from `updated_at`. It contains no route data.
 - **Poller** (`worker/src/poller*.ts`, bundled to `worker/dist/poller.mjs`): **all logic lives here**: leg selection, state, estimates, colours. It runs as a CronJob on a home k3s cluster, because ViaggiaTreno blocks cloud hosts. It reads the validated `ROUTE_CONFIG`, calls ViaggiaTreno, validates the upstream data and pushes ready-to-render JSON to the Worker.
@@ -34,7 +34,7 @@ Base: `https://www.viaggiatreno.it/infomobilita/resteasy/viaggiatreno`
 
 - Cancellation (verified 2026-10-26): partial = `tipoTreno "PP"` with `fermate[].actualFermataType === 3` on the skipped stops. Full = `tipoTreno "ST"` / `provvedimento 1` (not yet observed). `actualFermataType` 0 = not yet reached, 1 = regular.
 - `andamentoTreno` returns HTTP 204 for a day that is not loaded yet (e.g. tomorrow), the same as for a train that does not run.
-- On the target line only a few stations report actual times (see the spec §2 and `CLAUDE.local.md`).
+- On the target line only a few stations report actual times (see `docs/design.md` §2 and `CLAUDE.local.md`).
 - **Blocked from cloud hosts (verified 2026-10-26):** ViaggiaTreno (Akamai) answers HTTP 403 "Access Denied" to requests from Cloudflare Workers and from Deno Deploy, with or without a browser User-Agent. Requests from a home connection work. Do not try to get around the block: data must be fetched from a home connection.
 - No CORS headers, so the browser cannot call it directly. It may change without notice: when something breaks, check these endpoints first.
 
