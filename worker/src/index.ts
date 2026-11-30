@@ -24,7 +24,7 @@ const MAX_PUSH_BYTES = 8192;
 const keyOf = (leg: Leg) => `status:${leg}`;
 
 /**
- * What KV holds per leg (spec §14): the status to serve and, when the latest
+ * What KV holds per leg (ADR-0005): the status to serve and, when the latest
  * reads failed, the time of the latest failure. A plain stored status, from
  * before §14, reads as a record without a failure.
  */
