@@ -303,6 +303,7 @@ This section supersedes, in §12, "If upstream fails, it pushes `errorStatus` fo
 
 - It still pushes `errorStatus` for the leg when the read fails: that push is the Worker's signal that the poller is alive but cannot read the train.
 - It logs the reason, with no URL and no route data: `upstream failed reason=<status-NNN|timeout|network|too_large|invalid>`, or `upstream failed reason=stops_missing` when the configured stops are not in the train.
+- The read has a 20 s timeout and the push 10 s, both within the Job's 50 s deadline. ViaggiaTreno often takes several seconds, and the earlier 5 s timeout was the cause of the failures seen on 2026-11-30. Each run logs the read time as `upstream_ms=N`.
 - After a failed read it exits with code 1, even if the push succeeded, so the Job is marked failed and shows in the failed Jobs history.
 - The CronJob sets `backoffLimit: 0`: a failed run is not retried, so ViaggiaTreno gets at most one request per minute.
 

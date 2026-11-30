@@ -15,6 +15,8 @@ export interface PollerDeps {
   log?: (line: string) => void;
 }
 
+// ViaggiaTreno often takes several seconds. Both budgets fit the Job's 50 s deadline.
+const UPSTREAM_TIMEOUT_MS = 20_000;
 const PUSH_TIMEOUT_MS = 10_000;
 
 /**
@@ -35,10 +37,11 @@ export async function runOnce(env: PollerEnv, deps: PollerDeps): Promise<boolean
   const leg = selectLeg(now, cfg);
   const url = upstreamUrl(cfg[leg].origin.code, cfg[leg].train, romeClock(now).midnightMs);
   let failure: string | null = null;
-  const train = await fetchTrain(url, deps.fetchFn, undefined, (reason) => (failure = reason));
+  const train = await fetchTrain(url, deps.fetchFn, UPSTREAM_TIMEOUT_MS, (reason) => (failure = reason));
+  const took = `upstream_ms=${deps.now() - now}`;
   const status = train === null ? errorStatus(now) : computeStatus(leg, train, now, cfg);
   if (train !== null && !status.ok) failure = "stops_missing";
-  if (failure !== null) log(`upstream failed reason=${failure}`);
+  if (failure !== null) log(`upstream failed reason=${failure} ${took}`);
 
   try {
     const res = await deps.fetchFn(env.PUSH_URL, {
@@ -55,6 +58,6 @@ export async function runOnce(env: PollerEnv, deps: PollerDeps): Promise<boolean
     log("push failed network");
     return false;
   }
-  log(`push ok leg=${leg} color=${status.light.color}`);
+  log(`push ok leg=${leg} color=${status.light.color} ${took}`);
   return failure === null;
 }

@@ -67,7 +67,25 @@ describe("runOnce", () => {
     const lines: string[] = [];
     const f = fetchStub({ upstream: () => new Response("denied", { status: 403 }) });
     await runOnce(env, { fetchFn: f as unknown as typeof fetch, now: () => NOW, log: (l) => lines.push(l) });
-    expect(lines).toEqual(["upstream failed reason=status-403", "push ok leg=outbound color=grey"]);
+    expect(lines).toEqual(["upstream failed reason=status-403 upstream_ms=0", "push ok leg=outbound color=grey upstream_ms=0"]);
+  });
+
+  it("logs how long the upstream read took", async () => {
+    const lines: string[] = [];
+    const times = [NOW, NOW + 4321];
+    const now = () => times.shift() ?? NOW + 9999;
+    await runOnce(env, { fetchFn: fetchStub() as unknown as typeof fetch, now, log: (l) => lines.push(l) });
+    expect(lines).toEqual(["push ok leg=outbound color=yellow upstream_ms=4321"]);
+  });
+
+  it("gives the upstream read 20 s and the push 10 s, within the Job's 50 s deadline", async () => {
+    const timeout = vi.spyOn(AbortSignal, "timeout");
+    try {
+      await runOnce(env, { fetchFn: fetchStub() as unknown as typeof fetch, now: () => NOW });
+      expect(timeout.mock.calls.map((c) => c[0])).toEqual([20_000, 10_000]);
+    } finally {
+      timeout.mockRestore();
+    }
   });
 
   it("a train without the configured stops → stops_missing, errorStatus pushed, false", async () => {
@@ -76,7 +94,7 @@ describe("runOnce", () => {
     const f = fetchStub({ upstream: () => new Response(other) });
     expect(await runOnce(env, { fetchFn: f as unknown as typeof fetch, now: () => NOW, log: (l) => lines.push(l) })).toBe(false);
     expect(JSON.parse(f.mock.calls[1][1]?.body as string).status.ok).toBe(false);
-    expect(lines[0]).toBe("upstream failed reason=stops_missing");
+    expect(lines[0]).toBe("upstream failed reason=stops_missing upstream_ms=0");
   });
 
   it("a train that does not run is pushed as a normal status", async () => {
@@ -111,7 +129,7 @@ describe("runOnce", () => {
     const f = fetchStub({ push: () => new Response(null, { status: 401 }) });
     await runOnce(env, { fetchFn: f as unknown as typeof fetch, now: () => NOW, log });
     await runOnce(env, { fetchFn: fetchStub() as unknown as typeof fetch, now: () => NOW, log });
-    expect(lines).toEqual(["push failed status=401", "push ok leg=outbound color=yellow"]);
+    expect(lines).toEqual(["push failed status=401", "push ok leg=outbound color=yellow upstream_ms=0"]);
   });
 
   it("logs a config error without any value", async () => {
