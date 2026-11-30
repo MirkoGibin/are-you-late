@@ -4,6 +4,17 @@ Mobile web page (iPhone first) telling a commuter whether their regional train h
 
 Design of the current system: [docs/design.md](docs/design.md). Decisions and their reasons: [docs/adr/](docs/adr/). Read both before changing behaviour.
 
+## How work is done
+
+This repository follows the [way of working](https://github.com/MirkoGibin/.github/blob/main/WAY_OF_WORKING.md): an issue first, a branch per change (`<type>/<issue>-<slug>`), a pull request that links the issue, squash merge once the required checks (`test`, `text-check / scan`) pass. Nobody pushes to `main`. Lasting decisions become records in `docs/adr/`; `docs/design.md` is rewritten to describe the present, never extended with history.
+
+```bash
+npm --prefix worker test            # tests (the route leak guard runs only where worker/.dev.vars exists)
+npm --prefix worker run typecheck   # type check
+npm --prefix worker run build:poller
+ansible-playbook -i localhost, deploy/site.yml   # deploy the poller (see deploy/README.md)
+```
+
 ## Privacy (important)
 
 This repository is public and must not reveal the route. **No station names, station codes, train numbers or real timetables in tracked files**: code, docs, tests/fixtures, commit messages, issues and PRs.
@@ -41,9 +52,10 @@ Base: `https://www.viaggiatreno.it/infomobilita/resteasy/viaggiatreno`
 ## Project rules
 
 - Keep it minimal: plain HTML/CSS/JS in `web/` (no framework, no build). Small TypeScript modules in `worker/`. Tooling is project-local devDependencies only.
-- Security: the Worker accepts `GET /status` (+ `OPTIONS`), which never reads the body, and `POST /push`, which checks the bearer `PUSH_TOKEN` in constant time before reading a body of at most 8 KB and validates it field by field. No CORS on `/push`. Secret values never enter tracked files, manifests, logs, Ansible variables or command arguments. `dir` is validated against a closed list. No client input reaches upstream URLs. The upstream JSON is validated and never passed through. CORS is limited to the Pages origin. Rate limit + 30 s edge cache.
+- Security: the Worker accepts `GET /status` (+ `OPTIONS`), which never reads the body, and `POST /push`, which checks the bearer `PUSH_TOKEN` in constant time before reading a body of at most 8 KB and validates it field by field. No CORS on `/push`. Secret values never enter tracked files, manifests, logs, Ansible variables or command arguments. `dir` is validated against a closed list. No client input reaches upstream URLs. The upstream JSON is validated and never passed through. CORS is limited to the Pages origin. Rate limit, and `GET /status` answers cacheable for 30 s.
 - No cookies, analytics or tracking. `noindex`. The footer states the data source and that the site is unofficial.
 - Language: code, docs and commit messages in **English**. User-facing UI strings in **Italian**.
 - No workstation details in tracked files, commit messages or issues: the workstation is any Linux machine. The terms to search for are in `~/.config/homelab/host-patterns.txt`, outside every repository. Never copy them into a tracked file.
-- Thresholds and labels live in `ROUTE_CONFIG`. Important decisions go in this file. Tasks and ideas go to GitHub Issues (generic wording, no route details).
+- **Failures say why:** code that can fail logs the reason as a fixed category (`reason=timeout`, `status-503`), never a raw error message or URL, which may hold route data or secrets. A failure that cannot be told apart from a success in the logs is a bug.
+- Thresholds and labels live in `ROUTE_CONFIG`. Lasting decisions go in `docs/adr/`. Bugs, changes and ideas go to GitHub Issues (generic wording, no route details); the text of issues and pull requests is public and checked for private terms.
 - Small commits.
