@@ -16,6 +16,8 @@ spec:
   failedJobsHistoryLimit: 3
   jobTemplate:
     spec:
+      # A failed run is not retried: at most one upstream request per minute.
+      backoffLimit: 0
       activeDeadlineSeconds: 50
       ttlSecondsAfterFinished: 600
       template:
