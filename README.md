@@ -6,7 +6,7 @@ Has my regional train left the previous stations yet? How late is it? A tiny pho
 
 ## Status
 
-🚧 Under construction. Progress and ideas in [Issues](https://github.com/MirkoGibin/are-you-late/issues).
+Live at **https://mirkogibin.github.io/are-you-late/**, in daily use for the owner's own trains. Bugs, ideas and decisions are tracked in [Issues](https://github.com/MirkoGibin/are-you-late/issues), following the [way of working](https://github.com/MirkoGibin/.github/blob/main/WAY_OF_WORKING.md) shared by the owner's repositories.
 
 ## How it works
 
@@ -16,7 +16,7 @@ Has my regional train left the previous stations yet? How late is it? A tiny pho
 - The route (trains, stations, labels) is configuration kept outside this repository. See `worker/route-config.example.json` for its shape.
 - Deploy: [deploy/README.md](deploy/README.md).
 
-Design and technical details: [CLAUDE.md](CLAUDE.md) and [the design document](docs/design.md).
+Design of the current system: [docs/design.md](docs/design.md). Why it is built this way: [docs/adr/](docs/adr/).
 
 ## Privacy
 
