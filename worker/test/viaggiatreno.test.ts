@@ -97,6 +97,26 @@ describe("fetchTrain", () => {
     expect(await fetchTrain("u", ok("x".repeat(2 * 1024 * 1024)) as typeof fetch)).toBeNull();
   });
 
+  it.each<[string, typeof fetch, number | undefined]>([
+    ["status-403", ok("denied", 403) as typeof fetch, undefined],
+    ["too_large", ok("x".repeat(2 * 1024 * 1024)) as typeof fetch, undefined],
+    ["invalid", ok("{not json") as typeof fetch, undefined],
+    ["network", (async () => { throw new Error("net"); }) as typeof fetch, undefined],
+    ["timeout", ((_u: string, init?: RequestInit) =>
+      new Promise((_r, reject) => init?.signal?.addEventListener("abort", () => reject(new Error("aborted"))))) as typeof fetch, 50],
+  ])("reports the failure reason %s, with no URL or message", async (reason, f, ms) => {
+    const reasons: string[] = [];
+    expect(await fetchTrain("u", f, ms, (r) => reasons.push(r))).toBeNull();
+    expect(reasons).toEqual([reason]);
+  });
+
+  it("reports nothing on success or 204", async () => {
+    const reasons: string[] = [];
+    await fetchTrain("u", ok(makeRaw({ fermate: two() })) as typeof fetch, undefined, (r) => reasons.push(r));
+    await fetchTrain("u", ok("", 204) as typeof fetch, undefined, (r) => reasons.push(r));
+    expect(reasons).toEqual([]);
+  });
+
   it("a network error gives null", async () => {
     const boom = (async () => {
       throw new Error("net");

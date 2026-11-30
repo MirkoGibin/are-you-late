@@ -81,14 +81,28 @@ async function readCapped(res: Response): Promise<string | null> {
   return new TextDecoder().decode(all);
 }
 
-export async function fetchTrain(url: string, fetchFn: typeof fetch, timeoutMs = 5000): Promise<TrainResult> {
-  try {
-    const res = await fetchFn(url, { signal: AbortSignal.timeout(timeoutMs) });
-    if (res.status === 204) return "not_running";
-    if (!res.ok) return null;
-    const body = await readCapped(res);
-    return body === null ? null : parseTrain(body);
-  } catch {
+/** Why a read failed. Never holds the URL or an error message, which may hold it. */
+export type FetchFailure = `status-${number}` | "timeout" | "network" | "too_large" | "invalid";
+
+export async function fetchTrain(
+  url: string,
+  fetchFn: typeof fetch,
+  timeoutMs = 5000,
+  onFail: (reason: FetchFailure) => void = () => {},
+): Promise<TrainResult> {
+  const signal = AbortSignal.timeout(timeoutMs);
+  const fail = (reason: FetchFailure) => {
+    onFail(reason);
     return null;
+  };
+  try {
+    const res = await fetchFn(url, { signal });
+    if (res.status === 204) return "not_running";
+    if (!res.ok) return fail(`status-${res.status}`);
+    const body = await readCapped(res);
+    if (body === null) return fail("too_large");
+    return parseTrain(body) ?? fail("invalid");
+  } catch {
+    return fail(signal.aborted ? "timeout" : "network");
   }
 }

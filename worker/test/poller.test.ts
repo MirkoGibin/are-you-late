@@ -57,10 +57,26 @@ describe("runOnce", () => {
   it.each<[string, () => Response | Promise<Response>]>([
     ["HTTP error", () => new Response("denied", { status: 403 })],
     ["network failure", () => Promise.reject(new Error("down"))],
-  ])("upstream %s → pushes errorStatus for the leg", async (_n, upstream) => {
+  ])("upstream %s → pushes errorStatus for the leg, then false", async (_n, upstream) => {
     const f = fetchStub({ upstream });
-    expect(await run(env, f)).toBe(true);
+    expect(await run(env, f)).toBe(false);
     expect(JSON.parse(f.mock.calls[1][1]?.body as string)).toEqual({ leg: "outbound", status: errorStatus(NOW) });
+  });
+
+  it("logs why the upstream read failed, then the push", async () => {
+    const lines: string[] = [];
+    const f = fetchStub({ upstream: () => new Response("denied", { status: 403 }) });
+    await runOnce(env, { fetchFn: f as unknown as typeof fetch, now: () => NOW, log: (l) => lines.push(l) });
+    expect(lines).toEqual(["upstream failed reason=status-403", "push ok leg=outbound color=grey"]);
+  });
+
+  it("a train without the configured stops → stops_missing, errorStatus pushed, false", async () => {
+    const lines: string[] = [];
+    const other = makeRaw({ fermate: [{ id: "S99998", programmata: NOW }, { id: "S99999", programmata: NOW }] });
+    const f = fetchStub({ upstream: () => new Response(other) });
+    expect(await runOnce(env, { fetchFn: f as unknown as typeof fetch, now: () => NOW, log: (l) => lines.push(l) })).toBe(false);
+    expect(JSON.parse(f.mock.calls[1][1]?.body as string).status.ok).toBe(false);
+    expect(lines[0]).toBe("upstream failed reason=stops_missing");
   });
 
   it("a train that does not run is pushed as a normal status", async () => {

@@ -19,6 +19,8 @@ const PUSH_TIMEOUT_MS = 10_000;
 
 /**
  * One poll: reads the train for the current leg and pushes the computed status.
+ * A failed read still pushes errorStatus, which tells the Worker the poller is
+ * alive but cannot read the train (spec §14), and then returns false.
  * Log lines carry no secrets, no route data and no error messages, which may hold URLs.
  */
 export async function runOnce(env: PollerEnv, deps: PollerDeps): Promise<boolean> {
@@ -32,8 +34,11 @@ export async function runOnce(env: PollerEnv, deps: PollerDeps): Promise<boolean
   const now = deps.now();
   const leg = selectLeg(now, cfg);
   const url = upstreamUrl(cfg[leg].origin.code, cfg[leg].train, romeClock(now).midnightMs);
-  const train = await fetchTrain(url, deps.fetchFn);
+  let failure: string | null = null;
+  const train = await fetchTrain(url, deps.fetchFn, undefined, (reason) => (failure = reason));
   const status = train === null ? errorStatus(now) : computeStatus(leg, train, now, cfg);
+  if (train !== null && !status.ok) failure = "stops_missing";
+  if (failure !== null) log(`upstream failed reason=${failure}`);
 
   try {
     const res = await deps.fetchFn(env.PUSH_URL, {
@@ -51,5 +56,5 @@ export async function runOnce(env: PollerEnv, deps: PollerDeps): Promise<boolean
     return false;
   }
   log(`push ok leg=${leg} color=${status.light.color}`);
-  return true;
+  return failure === null;
 }
