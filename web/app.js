@@ -21,6 +21,10 @@ const el = (tag, cls, text) => {
 let last = null; // last successful response
 let lastOkAt = 0;
 let failing = false; // last fetch failed: keep `last` on screen, dimmed
+let upstreamFailing = false; // the Worker says the latest reads from ViaggiaTreno failed
+
+const NOTE_UPSTREAM = "ViaggiaTreno non risponde: il treno potrebbe essere più avanti di così.";
+const NOTE_OFFLINE = "Impossibile aggiornare i dati: controlla la connessione.";
 
 function delayText(d) {
   if (typeof d !== "number") return ["", ""];
@@ -73,9 +77,13 @@ function render(s) {
 function renderAge() {
   const age = Date.now() - lastOkAt;
   const min = Math.floor(age / 60_000);
-  const stale = !last || failing || age > STALE_MS;
+  const stale = !last || failing || upstreamFailing || age > STALE_MS;
   $("app").classList.toggle("stale", Boolean(last) && stale);
   $("updated").textContent = !last ? "" : stale ? `non aggiornato da ${Math.max(1, min)} min` : min < 1 ? "aggiornato ora" : `aggiornato ${min} min fa`;
+  // Say why the data is old when we know: the reads fail upstream, or this phone cannot reach the Worker.
+  const note = !last ? "" : upstreamFailing ? NOTE_UPSTREAM : failing ? NOTE_OFFLINE : "";
+  $("note").textContent = note;
+  $("note").hidden = note === "";
 }
 
 async function refresh() {
@@ -88,7 +96,9 @@ async function refresh() {
     // A Worker-side failure (ok:false) must not wipe the last good data: keep it, dimmed.
     if (data.ok === false && last) throw new Error("upstream unavailable");
     last = data;
+    // updated_at is the last good read; refresh_failed_at means reads have failed since then.
     lastOkAt = Date.parse(data.updated_at) || Date.now();
+    upstreamFailing = typeof data.refresh_failed_at === "string";
     render(last);
     failing = false;
   } catch {
