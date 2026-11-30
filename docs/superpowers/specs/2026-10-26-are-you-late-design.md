@@ -293,6 +293,38 @@ The Cloudflare side (KV namespace, `wrangler secret`, `wrangler deploy`) stays m
 | Secrets | the Secret has no `last-applied-configuration` annotation; Ansible output holds no values |
 | Privacy | `leak.test.ts` is green, and real values are searched in the whole git history before any push |
 
+## 14. Revision 3 (2026-11-30): a failed read does not wipe good data
+
+**Why**: when one read from ViaggiaTreno failed, the poller pushed `errorStatus`, which replaced the last good status, so for a minute the page said "Dati non disponibili" in the middle of a trip. Seen on 2026-11-30. The page must instead keep the last good data and say plainly that it is old because the data cannot be refreshed, so the user does not believe the train is where the page last saw it.
+
+This section supersedes, in §12, "If upstream fails, it pushes `errorStatus` for the leg" where it says the error replaces the stored status.
+
+### Poller
+
+- It still pushes `errorStatus` for the leg when the read fails: that push is the Worker's signal that the poller is alive but cannot read the train.
+- It logs the reason, with no URL and no route data: `upstream failed reason=<status-NNN|timeout|network|too_large|invalid>`, or `upstream failed reason=stops_missing` when the configured stops are not in the train.
+- After a failed read it exits with code 1, even if the push succeeded, so the Job is marked failed and shows in the failed Jobs history.
+- The CronJob sets `backoffLimit: 0`: a failed run is not retried, so ViaggiaTreno gets at most one request per minute.
+
+### Worker
+
+KV holds one record per leg: `{ status, failed_at? }`. A stored plain status, from before this revision, is read as `{ status }`.
+
+| Pushed | Stored before | Stored after |
+|---|---|---|
+| `ok: true` | anything | `{ status }` |
+| `ok: false` | `ok: true` status from the same Rome day | the old status, `failed_at` = pushed `updated_at` |
+| `ok: false` | nothing, an error, or a good status from an earlier day | `{ status: pushed }` |
+
+`GET /status` returns the stored status, plus `refresh_failed_at` (ISO) when `failed_at` is set. Without `dir`, the leg with the newer last activity is served, where last activity is the later of `updated_at` and `failed_at`.
+
+### Client
+
+- When `refresh_failed_at` is present, the data is dimmed at once, not after 3 minutes, and the page shows the age measured from `updated_at`, which is the time of the last good read, followed by a note: "ViaggiaTreno non risponde: il treno potrebbe essere più avanti di così."
+- When the phone cannot reach the Worker, the data is dimmed with the note "Impossibile aggiornare i dati: controlla la connessione."
+- Otherwise the behaviour is unchanged: dimmed with "non aggiornato da N min" after 3 minutes without fresh data, as when the poller has stopped.
+- The age line and the note are not dimmed, so they stay readable.
+
 ## 11. Open points
 
 - Exact cancellation flags in ViaggiaTreno (see §6).
