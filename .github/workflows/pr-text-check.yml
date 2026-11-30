@@ -1,0 +1,17 @@
+# Copy to .github/workflows/pr-text-check.yml in each repository.
+# Needs the repository secret PRIVATE_PATTERNS (see WAY_OF_WORKING.md, section 10).
+# The ruleset requires the check named "text-check / scan".
+name: PR text check
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  text-check:
+    uses: MirkoGibin/.github/.github/workflows/pr-text-check.yml@main
+    secrets: inherit
